@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OLI RouteSave – poloha</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #0B1A2E; color: #fff; }
+  #map { position: absolute; inset: 0; }
+  #box { position: absolute; left: 10px; right: 10px; bottom: 16px; z-index: 1000; background: #0B1A2Eee; border-radius: 14px; padding: 12px 14px; }
+  #name { font-size: 18px; font-weight: 600; }
+  #info { font-size: 15px; color: #C8D6EA; margin-top: 4px; }
+  #nav { display: inline-block; margin-top: 8px; color: #fff; background: #1677FF; padding: 8px 14px; border-radius: 10px; text-decoration: none; font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="box"><div id="name">…</div><div id="info"></div><a id="nav" href="#" target="_blank" rel="noopener" style="display:none"></a></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// OLI RouteSave – zdieľaná poloha (bez kľúčov; token je v časti za #, server ho nevidí v záznamoch stránky)
+const API = "https://dogzocygixvqknxbishu.supabase.co/functions/v1/community";
+const lang = (navigator.language || "sk").slice(0, 2);
+const T = {
+  sk: { ended: "Zdieľanie polohy skončilo.", wait: "Čakám na polohu…", stands: "stojí", now: "teraz", ago: "pred {0} min", eta: "do cieľa {0}, príchod okolo {1}", nav: "Navigovať sem", bad: "Neplatný odkaz." },
+  de: { ended: "Die Standortfreigabe ist beendet.", wait: "Warte auf Standort…", stands: "steht", now: "jetzt", ago: "vor {0} Min.", eta: "Ziel {0}, Ankunft gegen {1}", nav: "Hierher navigieren", bad: "Ungültiger Link." },
+  pl: { ended: "Udostępnianie pozycji zakończone.", wait: "Czekam na pozycję…", stands: "stoi", now: "teraz", ago: "{0} min temu", eta: "cel {0}, przyjazd ok. {1}", nav: "Nawiguj tutaj", bad: "Nieprawidłowy link." },
+  en: { ended: "Location sharing has ended.", wait: "Waiting for location…", stands: "stopped", now: "now", ago: "{0} min ago", eta: "to {0}, arriving around {1}", nav: "Navigate here", bad: "Invalid link." },
+}[lang] || null;
+const L1 = T || { ended: "Zdieľanie polohy skončilo.", wait: "Čakám na polohu…", stands: "stojí", now: "teraz", ago: "pred {0} min", eta: "do cieľa {0}, príchod okolo {1}", nav: "Navigovať sem", bad: "Neplatný odkaz." };
+const f = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[+i]);
+const token = (location.hash || "").replace(/^#/, "").replace(/[^a-z0-9]/g, "");
+const map = L.map("map", { zoomControl: false }).setView([48.7, 17.5], 6);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+const car = L.circleMarker([0, 0], { radius: 11, color: "#fff", weight: 3, fillColor: "#1677FF", fillOpacity: 1 });
+let first = true, timer = null;
+const $ = (id) => document.getElementById(id);
+async function tick() {
+  if (!token) { $("name").textContent = L1.bad; return; }
+  try {
+    const r = await fetch(API + "?f=json&s=" + token, { cache: "no-store" });
+    const d = await r.json();
+    if (d.ended) { $("name").textContent = L1.ended; $("info").textContent = ""; $("nav").style.display = "none"; clearInterval(timer); return; }
+    $("name").textContent = "🚗 " + (d.name || "OLI RouteSave");
+    if (d.lat == null) { $("info").textContent = L1.wait; return; }
+    car.setLatLng([d.lat, d.lon]).addTo(map);
+    if (first) { map.setView([d.lat, d.lon], 14); first = false; } else if (!map.getBounds().pad(-0.2).contains([d.lat, d.lon])) map.panTo([d.lat, d.lon]);
+    const age = Math.round((Date.now() - d.updated) / 60000);
+    const parts = [d.speed != null && d.speed >= 5 ? d.speed + " km/h" : L1.stands, age < 2 ? L1.now : f(L1.ago, age)];
+    if (d.eta != null && d.dest) {
+      const at = new Date(d.updated + d.eta * 60000);
+      parts.push(f(L1.eta, d.dest, at.getHours() + ":" + String(at.getMinutes()).padStart(2, "0")));
+    }
+    $("info").textContent = parts.join(" · ");
+    const nav = $("nav"); nav.style.display = "inline-block"; nav.textContent = L1.nav;
+    nav.href = "https://www.google.com/maps/dir/?api=1&destination=" + d.lat.toFixed(5) + "," + d.lon.toFixed(5);
+  } catch (e) { /* bez spojenia – skúsi znova */ }
+}
+tick(); timer = setInterval(tick, 15000);
+</script>
+</body>
+</html>
